@@ -1,0 +1,318 @@
+
+using Microsoft.Win32.SafeHandles;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Security.Cryptography.X509Certificates;
+
+namespace SudokuSolver
+{
+    internal class Program
+    {
+        
+        static void Main()
+        {         
+           
+            int[,] grid = new int[9, 9]; //make grid interface
+            int[,] emptygrid = new int[9, 9];
+            List<(int, (int, int))> fixedvalues = new List<(int, (int, int))>();
+            Console.WriteLine("Copy in your sudoku in the following format: 0 0 3 0 2.... (left to right, top to bottom) and press enter");
+            string[] init = Console.ReadLine().Split(); //split input
+            Console.WriteLine("Choose one of 3 possible algorithms, '1':CBT, '2': FC, '3': FCH. Type in the number and press enter");
+            int algo = int.Parse(Console.ReadLine());
+            int index = 0;
+            for (int j = 0; j < grid.GetLength(0); j++)
+            {
+                for (int i = 0; i < grid.GetLength(1); i++)
+                {
+
+                    grid[j, i] = int.Parse(init[index]); // parse each input string to int, fill the grid with each int on the right position.
+                    emptygrid[j, i] = int.Parse(init[index]); // create a copy of the grid with the fixed values only, for visualization purposes.
+                    if (int.Parse(init[index]) != 0)
+                    {
+                        fixedvalues.Add((int.Parse(init[index]), (j, i)));
+                    }
+                    index += 1;
+
+                }
+            }
+            Stopwatch sw = Stopwatch.StartNew(); // stopwatch to get the time it takes to solve the sudoku
+            Program pr = new Program();
+            if (algo == 1)
+            {
+                if (pr.SolveSudokuCBT(grid))
+                {
+                    pr.Visualization(grid, emptygrid, true);
+                }
+            }
+            else if (algo == 2)
+            {
+                if (pr.ForwardChecking(grid))
+                {
+                    pr.Visualization(grid, emptygrid, true);
+                }
+            }
+            else if (algo == 3)
+            {
+                List<(List<int>,(int,int))> domeinen = Domeinen(grid); //calculate the first constraints already
+                if (pr.ForwardCheckingHeuristic(grid, domeinen))
+                {
+                    pr.Visualization(grid,emptygrid, true);
+                }
+            }
+            else
+                Console.WriteLine("Type any number from 1 to 3");
+
+            sw.Stop();
+            Console.WriteLine($"it took {sw.ElapsedMilliseconds.ToString()} ms to solve the sudoku");
+            Console.WriteLine("To input another sudoku type 'y', if you are done type 'n'");
+            string again = Console.ReadLine();
+            if (again == "y")
+            {
+                Main();
+            }
+            else
+            {
+                Console.WriteLine();
+            }
+
+        }
+
+        private int iterations = 0; // keep track of the iterations.
+        public int Iterations
+        {
+            get { return iterations; }
+            set { iterations = value; }
+        }
+
+
+
+
+
+        /* ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+         * This part contains the functions to visualize our algorithm in the command prompt.
+         * 
+         * 
+         * 
+         * 
+         /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////*/
+
+        public void Visualization(int[,] grid, int[,] emptygrid, bool grids) // visualizing the solution, empty grid and the iterations.
+        {
+            if (grids)
+            {
+                Console.WriteLine();
+                Console.WriteLine("Solution:");
+                PrintSudoku(grid);
+                Console.WriteLine();
+                Console.WriteLine("Empty Grid:");
+                PrintSudoku(emptygrid);
+                Console.WriteLine($"Amount of iterations: {Iterations}");
+            }
+        }
+        static void PrintSudoku(int[,] grid) //function for visualization to print the grid.
+        {
+            for (int row = 0; row < grid.GetLength(0); row++)
+            {
+                for (int col = 0; col < grid.GetLength(1); col++)
+                {
+                    Console.Write(grid[row, col] + " ");
+                }
+                Console.WriteLine();
+
+            }
+        }
+
+
+        
+
+        // This part has 3 backtracking algorithms: first one is Chronological Backtracking,
+        // second one is Forward Checking,
+        // the last one is forward checking with the most constrained first heuristic
+        private bool SolveSudokuCBT(int[,] grid)
+        {
+            for (int row = 0; row < grid.GetLength(0); row++) //iterate over whole board.
+            {
+                for (int col = 0; col < grid.GetLength(0); col++)
+                {
+                    if (grid[row, col] == 0) //if a cell is empty try to fill it
+                    {
+                        
+                        for (int num = 1; num <= grid.GetLength(0); num++)// try every number 1 to 9 in a 9x9 board.
+                        {
+
+                            Iterations++;
+                            if (IsValid(grid, row, col, num)) //if it is a valid move, add it to the grid.
+                            {
+
+                                grid[row, col] = num;
+                                if (SolveSudokuCBT(grid)) //if this path is correct, the recursive function will return true
+                                    return true;
+                                grid[row, col] = 0; // If not, we will revert our choice and go back to another path.
+
+
+                            }
+                            
+                        }
+                        return false;
+                    }
+                }
+            }
+            return true; // if everything passes we have a solved board.
+        }
+        public bool ForwardChecking(int[,] grid)
+        {
+            for (int row = 0; row < grid.GetLength(0); row++) // basically same as CBT
+            {
+                for (int col = 0; col < grid.GetLength(0); col++)
+                {
+
+                    if (grid[row, col] == 0)
+                    {
+                        List<int> domein = Knoopconsistent(grid, row, col); //difference is that we make the current cell knoopconsistent. 
+                      
+                        for (int index = 0; index < domein.Count; index++) //only choose from possible numbers that are in the cells domain. 
+                        {
+                            Iterations++;
+                            if (IsValid(grid, row, col, domein[index]))
+                            {
+                                grid[row, col] = domein[index];//add the choice to the grid, so we update the grid and dynamically update knoopconsistentie.
+                                if (ForwardChecking(grid))
+                                    return true;
+
+                                grid[row, col] = 0; // revert choice if wrong path so we remove the added value.
+
+                               
+                            }
+                        }
+                        
+                        return false;
+                    }
+                }
+            }
+            return true; // solved
+        }
+        public bool ForwardCheckingHeuristic(int[,] grid, List<(List<int>, (int, int))> domeinen)
+        {
+            
+            // domeinen list is a list of domains for each cells, ordered from lowest amount of possible domain choices to highest.
+            for (int index = 0; index < domeinen.Count; index++) // loop through it = loop through all empty cells, starting with most constrained.
+            {
+                int row = domeinen[index].Item2.Item1; // (list of domains, (row,col))
+                int col = domeinen[index].Item2.Item2;
+                
+                if (grid[row, col] == 0)
+                {
+                    for (int i = 0; i < domeinen[index].Item1.Count; i++) // loop through the ints of the domain list of this specific cell. 
+                    {
+                        Iterations++;
+                        if (IsValid(grid, row, col, domeinen[index].Item1[i])) //i'th int of the domain of the specific cell [row,col]
+                        {
+                            grid[row, col] = domeinen[index].Item1[i]; //same as in FC
+                             
+                            
+                            if (ForwardCheckingHeuristic(grid, Domeinen(grid)))// go into this path, and keep updating the domain list dynamically. Just like in FC but then for all cells.
+                                return true;
+                            grid[row, col] = 0;//same as in FC
+
+                        }
+                    }
+                    
+                    return false;
+                }
+                   
+                
+            }
+            return true; // done.
+        }
+        static List<int> Knoopconsistent(int[,] grid, int row, int col)
+        {
+            List<int> domein = new List<int>();
+            for (int i = 1; i <= grid.GetLength(0); i++) // initialise list with numbers 1 to 9.
+            {
+                domein.Add(i);
+            }
+            RemoveSemiFixedValuesFromDomain(grid, row, col, domein); // remove the semi fixed values from the cells domain.
+                                                                 // (semi fixed values are the values that have been filled in on a certain path, so that we dynamically update the knoopconsistentie)
+            return domein;
+        }
+
+        static List<(List<int>, (int, int))> Domeinen(int[,] grid)
+        {
+            List<(List<int>, (int, int))> Domeinen = new List<(List<int>, (int, int))>();
+            for (int row = 0; row < grid.GetLength(0); row++) //loop through whole grid.
+            {
+                for (int col = 0; col < grid.GetLength(0); col++)
+                {
+                    if (grid[row, col] == 0) //for each empty cell, calculate the knoopconsistentie.
+                    {
+
+                        Domeinen.Add((Knoopconsistent(grid, row, col), (row, col)));
+                    }
+                }
+            }
+            // sort the list from most constrained (least numbers in first list) to least constrained, found how to do this on stackoverflow, source cited below.
+            Domeinen.Sort((x, y) => x.Item1.Count.CompareTo(y.Item1.Count)); // https://stackoverflow.com/questions/14639158/sort-listliststring-by-length-in-ascending-order
+            return Domeinen;
+        }
+        static void RemoveSemiFixedValuesFromDomain(int[,] grid, int row, int col, List<int> domein)
+        {
+            // remove values that are in the domain row
+            for (int i = 0; i < grid.GetLength(1); i++)
+            {
+                if (grid[row, i] != 0 && domein.Contains(grid[row, i]))
+                {
+                    domein.Remove(grid[row, i]);
+                }
+            }
+
+            // same for col
+            for (int i = 0; i < grid.GetLength(0); i++)
+            {
+                if (grid[i, col] != 0 && domein.Contains(grid[i, col]))
+                {
+                    domein.Remove(grid[i, col]);
+                }
+            }
+
+            // and same for block
+            int blockStartRow = 3 * (row / 3);
+            int blockStartCol = 3 * (col / 3);
+            for (int i = blockStartRow; i < blockStartRow + 3; i++)
+            {
+                for (int j = blockStartCol; j < blockStartCol + 3; j++)
+                {
+                    if (grid[i, j] != 0 && domein.Contains(grid[i, j]))
+                    {
+                        domein.Remove(grid[i, j]);
+                    }
+                }
+            }
+        }
+
+        // checks if the move is valid, so that there are no duplicates in any row, col or block.
+        static bool IsValid(int[,] grid, int row, int col, int num)
+        {
+            for (int i = 0; i < grid.GetLength(0); i++)
+            {
+                if (grid[row, i] == num || grid[i, col] == num)
+                    return false;
+            }
+
+            int blockStartRow = 3 * (row / 3);
+            int blockStartCol = 3 * (col / 3);
+            for (int i = blockStartRow; i < blockStartRow + 3; i++)
+            {
+                for (int j = blockStartCol; j < blockStartCol + 3; j++)
+                {
+                    if (grid[i, j] == num)
+                        return false;
+                }
+            }
+            return true;
+        }
+        
+        
+        
+
+    }
+}
